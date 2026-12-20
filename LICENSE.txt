@@ -1,0 +1,6 @@
+QuantDesk End-User License Agreement (Apache-2.0 / Paper Trading Disclaimer)
+
+Copyright (c) 2026 QuantDesk Systems
+
+Licensed under the Apache License, Version 2.0.
+QuantDesk executes simulated paper trades only. It does not place live real-money orders unless explicitly configured by the user. Market data is retrieved from third-party public or user-configured feeds on an as-is basis without warranty.

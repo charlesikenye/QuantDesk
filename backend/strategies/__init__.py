@@ -1,0 +1,1 @@
+"""BOSWaves & adaptive strategy package."""

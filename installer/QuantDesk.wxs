@@ -1,0 +1,121 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="QuantDesk"
+           Manufacturer="QuantDesk Systems"
+           Version="2.0.0"
+           UpgradeCode="B9477A9E-46E1-4E53-8B4A-7F12948A30E5"
+           Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of QuantDesk is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="QuantDeskIcon.ico" SourceFile="..\frontend\dist\favicon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="QuantDeskIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="http://127.0.0.1:8000" />
+    <Property Id="ARPURLINFOABOUT" Value="http://127.0.0.1:8000" />
+
+    <!-- Standard MSI Install Wizard UI (installs to C:\Program Files\QuantDesk) -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="..\LICENSE.txt" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="QuantDesk">
+        <Directory Id="DataFolder" Name="nse_csv_drop" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="QuantDesk" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <!-- Silent background executable built via PyInstaller noconsole mode -->
+      <Component Id="MainExecutable" Guid="D1C84122-37A1-41D8-A8D1-C2E7B12F1201">
+        <File Id="QuantDeskExe"
+              Source="..\dist\QuantDesk.exe"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="EnvTemplate" Guid="D1C84122-37A1-41D8-A8D1-C2E7B12F1202">
+        <File Id="EnvExampleFile"
+              Source="..\.env.example"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="LicenseFile" Guid="D1C84122-37A1-41D8-A8D1-C2E7B12F1203">
+        <File Id="LicenseTxt"
+              Source="..\LICENSE.txt"
+              KeyPath="yes" />
+      </Component>
+
+      <!-- Auto-launch invisibly at Windows sign-in (removed cleanly on uninstall) -->
+      <Component Id="AutoLaunchRegistry" Guid="D1C84122-37A1-41D8-A8D1-C2E7B12F1204">
+        <RegistryValue Root="HKCU"
+                       Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="QuantDesk"
+                       Type="string"
+                       Value="&quot;[INSTALLFOLDER]QuantDesk.exe&quot; --background"
+                       KeyPath="yes" />
+      </Component>
+
+      <!-- Start Menu Shortcuts & Uninstall Cleanup -->
+      <Component Id="StartMenuShortcuts" Directory="AppMenuFolder" Guid="D1C84122-37A1-41D8-A8D1-C2E7B12F1205">
+        <Shortcut Id="StartMenuLaunch"
+                  Name="QuantDesk"
+                  Description="Launch QuantDesk silently and open dashboard"
+                  Target="[INSTALLFOLDER]QuantDesk.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Show="minimized" />
+        <Shortcut Id="StartMenuDashboard"
+                  Name="QuantDesk Dashboard"
+                  Description="Open QuantDesk local dashboard in browser"
+                  Target="http://127.0.0.1:8000" />
+        <Shortcut Id="UninstallProduct"
+                  Name="Uninstall QuantDesk"
+                  Target="[System64Folder]msiexec.exe"
+                  Arguments="/x [ProductCode]"
+                  Description="Uninstall QuantDesk and remove all shortcuts and registry entries" />
+        <RemoveFolder Id="CleanAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\QuantDesk"
+                       Name="StartMenuInstalled"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+
+      <!-- Desktop Shortcut (zero console flicker) -->
+      <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="D1C84122-37A1-41D8-A8D1-C2E7B12F1206">
+        <Shortcut Id="DesktopLaunch"
+                  Name="QuantDesk"
+                  Description="Launch QuantDesk Trading Desk (silent background)"
+                  Target="[INSTALLFOLDER]QuantDesk.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Show="minimized" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\QuantDesk"
+                       Name="DesktopInstalled"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+
+      <!-- Empty cache folder with uninstall cleanup -->
+      <Component Id="CacheFolderComp" Directory="DataFolder" Guid="D1C84122-37A1-41D8-A8D1-C2E7B12F1207">
+        <CreateFolder />
+        <RemoveFolder Id="RemoveDataFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\QuantDesk"
+                       Name="DataFolderCreated"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="QuantDesk Trading Desk" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+    </Feature>
+  </Package>
+</Wix>
