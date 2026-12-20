@@ -65,6 +65,7 @@ export function DashboardShell({
   const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
+    if (!auth) return;
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       if (u) {
