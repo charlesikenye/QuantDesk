@@ -74,15 +74,28 @@ export async function recordCloudEvent(
   payload: Record<string, unknown>,
   timestampUtc: string,
 ): Promise<void> {
-  try {
-    await db.insert(deskEvents).values({
-      eventType,
-      payload,
-      timestampUtc,
-    });
-  } catch (error) {
-    console.error('Cloud event insert failed:', error);
-    throw new Error('Database write failed. Please try again later.', { cause: error });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await db.insert(deskEvents).values({
+        eventType,
+        payload,
+        timestampUtc,
+      });
+      return;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const isTransient =
+        msg.includes('Connection terminated') ||
+        msg.includes('ECONNRESET') ||
+        msg.includes('timeout') ||
+        msg.includes('57P01');
+      if (attempt === 0 && isTransient) {
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+      console.warn(`[WARN] Cloud SQL event mirror (${eventType}) skipped: ${msg.split('\n')[0]}`);
+      return;
+    }
   }
 }
 
