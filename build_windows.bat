@@ -16,7 +16,9 @@ pyinstaller --noconfirm --clean QuantDesk.spec
 
 echo 4. Building QuantDesk.msi via WiX Toolset v4 (C:\Program Files\QuantDesk + silent auto-launch)...
 wix extension add WixToolset.UI.wixext
-wix build installer\QuantDesk.wxs -ext WixToolset.UI.wixext -arch x64 -o installer\QuantDesk.msi
+pushd installer
+wix build QuantDesk.wxs -ext WixToolset.UI.wixext -arch x64 -o QuantDesk.msi
+popd
 
 echo Done!
 echo   Standalone EXE: dist\QuantDesk.exe
