@@ -1,0 +1,11 @@
+.vercel
+.env*
+!.env.example
+node_modules/
+frontend/dist/
+dist/
+build/
+installer/*.msi
+installer/*.wixpdb
+__pycache__/
+*.pyc

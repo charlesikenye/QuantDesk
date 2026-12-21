@@ -19,6 +19,10 @@ def get_bundle_root() -> Path:
 def is_cloud_mode() -> bool:
     return bool(
         os.environ.get("CLOUD_MODE", "").strip() in ("1", "true", "TRUE", "yes")
+        or os.environ.get("VERCEL", "").strip() in ("1", "true", "TRUE")
+        or os.environ.get("VERCEL_ENV", "").strip()
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "").strip()
+        or os.environ.get("K_SERVICE", "").strip()
         or os.environ.get("DATABASE_URL", "").strip()
         or os.environ.get("SQL_HOST", "").strip()
     )
@@ -43,8 +47,13 @@ def get_writable_data_dir() -> Path:
         p = Path.home() / ".quantdesk"
     else:
         p = Path(__file__).resolve().parent.parent.parent / "database"
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    except OSError:
+        fallback = Path("/tmp/quantdesk")
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 def get_schema_path() -> Path:

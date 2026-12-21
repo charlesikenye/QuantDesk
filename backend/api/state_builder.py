@@ -42,9 +42,7 @@ def _get_cached_universe(engine: AutonomousDeskEngine) -> List[Dict[str, Any]]:
 
 def build_venue_coverage(engine: AutonomousDeskEngine) -> List[Dict[str, Any]]:
     if not engine.cloud_db.enabled:
-        raise RuntimeError(
-            "CRITICAL_FAILURE: Cloud SQL PostgreSQL is not configured; cannot build coverage."
-        )
+        return []
     coverage: List[Dict[str, Any]] = []
     universe = select_balanced_universe(_get_cached_universe(engine), MAX_SCREENER_UNIVERSE)
 
@@ -68,12 +66,30 @@ def build_venue_coverage(engine: AutonomousDeskEngine) -> List[Dict[str, Any]]:
 
 
 def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
-    if not engine.cloud_db.enabled:
-        raise RuntimeError(
-            "CRITICAL_FAILURE: Cloud SQL PostgreSQL is required; local SQLite state has been purged."
-        )
     regime = getattr(engine, "current_regime", "CHOP")
-    attribution = engine.cloud_db.list_trade_attribution(50)
+    critical_failures = list(getattr(engine, "critical_failures", []))
+    cloud_db_enabled = bool(engine.cloud_db.enabled)
+
+    attribution: List[Dict[str, Any]] = []
+    positions: List[Dict[str, Any]] = []
+    trades: List[Dict[str, Any]] = []
+    coverage: List[Dict[str, Any]] = []
+
+    if not cloud_db_enabled:
+        msg = "Cloud SQL PostgreSQL is not configured (set DATABASE_URL or SQL_HOST/SQL_USER/SQL_PASSWORD/SQL_DB_NAME)."
+        if msg not in critical_failures:
+            critical_failures.append(msg)
+    else:
+        try:
+            attribution = engine.cloud_db.list_trade_attribution(50)
+            positions = engine.cloud_db.list_positions()
+            trades = engine.cloud_db.list_trades()
+            coverage = build_venue_coverage(engine)
+        except Exception as exc:
+            msg = str(exc)
+            if msg not in critical_failures:
+                critical_failures.append(msg)
+
     agent_weights = compute_agent_weights(attribution, regime)
     empirical_memory = empirical_memory_summary(attribution, regime)
     active_target = getattr(engine, "active_target", None)
@@ -81,7 +97,6 @@ def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
     hunt_status = getattr(engine, "hunt_status", "IDLE")
     hunt_leads = getattr(engine, "hunt_leads", [])
     veto_reason = getattr(engine, "veto_reason", None)
-    critical_failures = getattr(engine, "critical_failures", [])
     exec_mode = getattr(engine, "execution_mode", "PAPER")
     return {
         "engineRunning": not bool(critical_failures),
@@ -91,7 +106,7 @@ def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
         "executionMode": exec_mode,
         "liveBrokerConfigured": is_live_broker_configured(),
         "brokerProvider": get_active_broker_provider(exec_mode),
-        "cloudDbEnabled": True,
+        "cloudDbEnabled": cloud_db_enabled,
         "cycleCount": engine.cycle_count,
         "equityUsd": engine.equity,
         "killSwitchHalted": engine.kernel.kill_switch_halted or bool(critical_failures),
@@ -104,9 +119,9 @@ def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
         "huntStatus": "CRITICAL_FAILURE" if critical_failures else hunt_status,
         "huntLeads": hunt_leads,
         "vetoReason": veto_reason,
-        "positions": engine.cloud_db.list_positions(),
-        "trades": engine.cloud_db.list_trades(),
-        "coverage": build_venue_coverage(engine),
+        "positions": positions,
+        "trades": trades,
+        "coverage": coverage,
         "venueActivity": getattr(engine, "venue_activity", []),
         "debates": getattr(engine, "debates", []),
         "agentWeights": agent_weights,

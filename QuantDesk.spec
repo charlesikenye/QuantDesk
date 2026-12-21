@@ -37,7 +37,7 @@ hiddenimports = [
     "uvicorn.lifespan.on",
     "tzdata",
 ]
-for pkg in ("agents", "api", "darwin", "data", "execution", "runtime", "strategies"):
+for pkg in ("agents", "api", "darwin", "data", "database", "execution", "runtime", "strategies"):
     hiddenimports.append(pkg)
     try:
         hiddenimports += collect_submodules(pkg)

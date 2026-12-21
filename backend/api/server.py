@@ -74,7 +74,8 @@ def _verify_bearer_token(authorization: str | None) -> dict[str, Any]:
 
 @app.on_event("startup")
 async def _startup() -> None:
-    asyncio.create_task(engine.background_loop())
+    if not os.environ.get("VERCEL"):
+        asyncio.create_task(engine.background_loop())
 
 
 @app.get("/api/state")
