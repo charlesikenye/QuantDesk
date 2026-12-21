@@ -4,14 +4,26 @@ Zero SQLite dependencies: any missing Cloud SQL connection or query error
 raises a hard RuntimeError("CRITICAL_FAILURE: ...").
 """
 
+from datetime import datetime, timezone
 import time
 from typing import Any, Dict, List
-from config import AGENT_ACTIVATION_POLICY, MAX_SCREENER_UNIVERSE, MIN_BARS_CRYPTO_EVAL
+from config import AGENT_ACTIVATION_POLICY, MAX_SCREENER_UNIVERSE, MIN_BARS_CRYPTO_EVAL, RISK
 from darwin.protocol import compute_agent_weights, empirical_memory_summary
 from data.adapters import LiveNSEAdapter
 from data.discovery import get_full_dynamic_universe, select_balanced_universe
 from execution.broker import get_active_broker_provider, is_live_broker_configured
 from runtime.runner import AutonomousDeskEngine
+
+_AGENT_ROLES: Dict[str, str] = {
+    "scout": "Wide Scan Intake",
+    "crawler": "News Collector",
+    "social_ai": "Sentiment Scorer",
+    "newsbot": "Flow & Spread",
+    "chartbot": "BOSWaves + Stoch",
+    "skeptic": "Gatekeeper / Veto",
+    "risk_pm": "SizeMath Kernel",
+    "coordinator": "Execution Lead",
+}
 
 _UNIVERSE_CACHE_TTL_SECONDS = 60.0
 _cached_coverage_universe: List[Dict[str, Any]] = []
@@ -98,6 +110,56 @@ def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
     hunt_leads = getattr(engine, "hunt_leads", [])
     veto_reason = getattr(engine, "veto_reason", None)
     exec_mode = getattr(engine, "execution_mode", "PAPER")
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    starting_equity = float(RISK.STARTING_CAPITAL_USD)
+    equity_usd = float(getattr(engine, "equity", starting_equity))
+    realized_pnl = sum(float(t.get("net_pnl_usd", 0.0) or 0.0) for t in trades)
+    unrealized_pnl = sum(float(p.get("unrealized_pnl_usd", 0.0) or 0.0) for p in positions)
+    daily_pnl = realized_pnl + unrealized_pnl
+    daily_loss_pct = max(0.0, -daily_pnl / starting_equity) if starting_equity > 0 else 0.0
+    peak_equity = max(starting_equity, equity_usd)
+    drawdown_pct = max(0.0, (peak_equity - equity_usd) / peak_equity) if peak_equity > 0 else 0.0
+
+    consecutive_losses = 0
+    for t in trades:
+        if float(t.get("net_pnl_usd", 0.0) or 0.0) < 0:
+            consecutive_losses += 1
+        else:
+            break
+
+    kill_switch_halted = bool(engine.kernel.kill_switch_halted or critical_failures)
+    kill_switch_reason = engine.kernel.kill_switch_reason or (
+        critical_failures[0] if critical_failures else None
+    )
+
+    agents_payload: List[Dict[str, Any]] = []
+    for ag in getattr(engine, "agents", []):
+        aid = getattr(ag, "agent_id", "scout")
+        agents_payload.append(
+            {
+                "id": aid,
+                "name": getattr(ag, "name", aid.title()),
+                "role": _AGENT_ROLES.get(aid, "Desk Agent"),
+                "state": getattr(ag, "last_state", "idle"),
+                "confidence": int(getattr(ag, "last_confidence", 0) or 0),
+                "summary": getattr(ag, "last_summary", "Standing by."),
+                "verdict": getattr(ag, "last_verdict", "IDLE"),
+                "lastUpdatedUtc": getattr(ag, "last_updated_utc", now_utc),
+            }
+        )
+
+    active_venue = (
+        getattr(engine, "active_venue", None)
+        or (active_target.get("venue") if isinstance(active_target, dict) else None)
+        or "crypto_spot"
+    )
+    active_symbol = (
+        getattr(engine, "active_symbol", None)
+        or (active_target.get("symbol") if isinstance(active_target, dict) else None)
+        or ""
+    )
+
     return {
         "engineRunning": not bool(critical_failures),
         "criticalFailure": bool(critical_failures),
@@ -108,8 +170,43 @@ def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
         "brokerProvider": get_active_broker_provider(exec_mode),
         "cloudDbEnabled": cloud_db_enabled,
         "cycleCount": engine.cycle_count,
-        "equityUsd": engine.equity,
-        "killSwitchHalted": engine.kernel.kill_switch_halted or bool(critical_failures),
+        "lastCycleUtc": getattr(engine, "last_cycle_utc", None),
+        "nextCycleUtc": getattr(engine, "next_cycle_utc", None),
+        "activeVenue": active_venue,
+        "activeSymbol": active_symbol,
+        "activeInterval": getattr(engine, "active_interval", "15m"),
+        "confluencePct": float(getattr(engine, "confluence_pct", 0.0)),
+        "pendingProposal": getattr(engine, "pending_proposal", None),
+        "agents": agents_payload,
+        "risk": {
+            "startingEquityUsd": starting_equity,
+            "equityUsd": equity_usd,
+            "cashUsd": equity_usd,
+            "realizedPnlUsd": realized_pnl,
+            "unrealizedPnlUsd": unrealized_pnl,
+            "dailyPnlUsd": daily_pnl,
+            "dailyLossPct": daily_loss_pct,
+            "weeklyLossPct": daily_loss_pct,
+            "peakEquityUsd": peak_equity,
+            "drawdownPct": drawdown_pct,
+            "openPositionCount": len(positions),
+            "maxConcurrentPositions": RISK.MAX_CONCURRENT_POSITIONS,
+            "tradesThisSession": len(trades),
+            "maxTradesPerSession": RISK.MAX_TRADES_PER_SESSION,
+            "consecutiveLosses": consecutive_losses,
+            "consecutiveLossLockout": RISK.CONSECUTIVE_LOSS_LOCKOUT,
+            "maxRiskPerTradePct": RISK.MAX_RISK_PER_TRADE_PCT,
+            "dailyLossLimitPct": RISK.DAILY_LOSS_LIMIT_PCT,
+            "weeklyLossLimitPct": RISK.WEEKLY_LOSS_LIMIT_PCT,
+            "maxDrawdownPct": RISK.MAX_DRAWDOWN_PCT,
+            "maxSinglePositionExposurePct": RISK.MAX_SINGLE_POSITION_EXPOSURE_PCT,
+            "maxSectorExposurePct": RISK.MAX_SECTOR_EXPOSURE_PCT,
+            "killSwitchArmed": True,
+            "killSwitchHalted": kill_switch_halted,
+            "killSwitchReason": kill_switch_reason,
+        },
+        "equityUsd": equity_usd,
+        "killSwitchHalted": kill_switch_halted,
         "universeTotal": len(getattr(engine, "universe", [])),
         "maxScreenerUniverse": MAX_SCREENER_UNIVERSE,
         "active_target": active_target,
@@ -119,8 +216,13 @@ def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
         "huntStatus": "CRITICAL_FAILURE" if critical_failures else hunt_status,
         "huntLeads": hunt_leads,
         "vetoReason": veto_reason,
+        "tape": getattr(engine, "tape", []),
+        "quota": getattr(engine, "quota", []),
         "positions": positions,
         "trades": trades,
+        "events": getattr(engine, "events", []),
+        "darwinRegistry": getattr(engine, "darwin_registry", []),
+        "attribution": attribution,
         "coverage": coverage,
         "venueActivity": getattr(engine, "venue_activity", []),
         "debates": getattr(engine, "debates", []),

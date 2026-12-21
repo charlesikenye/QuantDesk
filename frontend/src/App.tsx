@@ -310,9 +310,9 @@ export default function App() {
             </div>
             <div className="xl:col-span-3">
               <ConfluenceGauge
-                confluencePct={state.confluencePct}
-                proposal={state.pendingProposal}
-                killSwitchHalted={state.risk.killSwitchHalted}
+                confluencePct={state.confluencePct ?? 0}
+                proposal={state.pendingProposal ?? null}
+                killSwitchHalted={state.risk?.killSwitchHalted ?? Boolean(state.criticalFailure)}
                 onExecuteConfluence={handleExecuteConfluence}
               />
             </div>
@@ -347,9 +347,9 @@ export default function App() {
             </div>
             <div className="xl:col-span-3">
               <ConfluenceGauge
-                confluencePct={state.confluencePct}
-                proposal={state.pendingProposal}
-                killSwitchHalted={state.risk.killSwitchHalted}
+                confluencePct={state.confluencePct ?? 0}
+                proposal={state.pendingProposal ?? null}
+                killSwitchHalted={state.risk?.killSwitchHalted ?? Boolean(state.criticalFailure)}
                 onExecuteConfluence={handleExecuteConfluence}
               />
             </div>
