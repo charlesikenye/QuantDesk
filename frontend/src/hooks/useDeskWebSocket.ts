@@ -10,7 +10,7 @@ import type {
   OrderBookSnapshot,
   TimeMachineResult,
 } from '../types/desk.ts';
-import { buildApiUrl, buildWsUrl } from '../lib/api.ts';
+import { buildApiUrl, buildWsUrl, isWebSocketEnabled } from '../lib/api.ts';
 
 interface DeskWsMessage {
   type: string;
@@ -36,8 +36,14 @@ export function useDeskWebSocket() {
       const data = (await res.json()) as DeskState;
       setState(data);
       setError(null);
+      if (!isWebSocketEnabled()) {
+        setConnected(true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load desk state');
+      if (!isWebSocketEnabled()) {
+        setConnected(false);
+      }
     }
   }, []);
 
@@ -45,6 +51,17 @@ export function useDeskWebSocket() {
     void fetchInitialState();
 
     let unmounted = false;
+    if (!isWebSocketEnabled()) {
+      const pollTimer = setInterval(() => {
+        if (!unmounted) void fetchInitialState();
+      }, 10000);
+      return () => {
+        unmounted = true;
+        clearInterval(pollTimer);
+      };
+    }
+
+    let retryMs = 2500;
     const connect = () => {
       if (unmounted) return;
       const ws = new WebSocket(buildWsUrl('/ws'));
@@ -52,6 +69,7 @@ export function useDeskWebSocket() {
 
       ws.onopen = () => {
         if (!unmounted) {
+          retryMs = 2500;
           setConnected(true);
           setError(null);
         }
@@ -60,7 +78,9 @@ export function useDeskWebSocket() {
       ws.onclose = () => {
         if (!unmounted) {
           setConnected(false);
-          reconnectTimerRef.current = setTimeout(connect, 2500);
+          const delay = retryMs;
+          retryMs = Math.min(30000, retryMs * 2);
+          reconnectTimerRef.current = setTimeout(connect, delay);
         }
       };
 
@@ -156,7 +176,7 @@ export function useDeskWebSocket() {
     state?.activeSymbol || state?.activeTarget?.symbol || '';
 
   useEffect(() => {
-    if (!activeSymbol) {
+    if (!activeSymbol || !isWebSocketEnabled()) {
       setL2Book(null);
       setL2Connected(false);
       return;

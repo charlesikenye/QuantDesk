@@ -3,6 +3,13 @@ import { getOptionalBearerToken } from './firebase.ts';
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') ?? '';
 const WS_BASE = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') ?? '';
 
+export function isWebSocketEnabled(): boolean {
+  if (WS_BASE) return true;
+  if (typeof window === 'undefined') return false;
+  // Vercel serverless hosting does not support WebSocket upgrades on *.vercel.app.
+  return !window.location.hostname.endsWith('.vercel.app');
+}
+
 export function buildApiUrl(path: string): string {
   const clean = path.startsWith('/') ? path : `/${path}`;
   return API_BASE ? `${API_BASE}${clean}` : clean;
