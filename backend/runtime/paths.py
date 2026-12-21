@@ -25,6 +25,8 @@ def is_cloud_mode() -> bool:
         or os.environ.get("K_SERVICE", "").strip()
         or os.environ.get("DATABASE_URL", "").strip()
         or os.environ.get("SQL_HOST", "").strip()
+        or os.environ.get("CONVEX_URL", "").strip()
+        or os.environ.get("VITE_CONVEX_URL", "").strip()
     )
 
 

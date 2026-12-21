@@ -210,7 +210,9 @@ async def health():
         "brokerProvider": get_active_broker_provider(engine.execution_mode),
         "warnings": getattr(engine, "config_warnings", []),
         "cloudMode": is_cloud_mode(),
-        "postgresConfigured": cloud_db.enabled,
+        "dbProvider": cloud_db.provider,
+        "postgresConfigured": bool(cloud_db.dsn),
+        "convexConfigured": bool(cloud_db.convex.enabled),
         "tsUtc": datetime.now(timezone.utc).isoformat(),
     }
 

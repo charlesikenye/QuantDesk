@@ -57,11 +57,13 @@ def build_venue_coverage(engine: AutonomousDeskEngine) -> List[Dict[str, Any]]:
         return []
     coverage: List[Dict[str, Any]] = []
     universe = select_balanced_universe(_get_cached_universe(engine), MAX_SCREENER_UNIVERSE)
+    pairs = [(entry["venue"], entry["symbol"]) for entry in universe]
+    counts = engine.cloud_db.count_bars_batch(pairs)
 
     for entry in universe:
         venue = entry["venue"]
         symbol = entry["symbol"]
-        bar_count = engine.cloud_db.count_bars(venue, symbol)
+        bar_count = counts.get((venue, symbol), 0)
         coverage.append(
             {
                 "venue": venue,
@@ -70,7 +72,7 @@ def build_venue_coverage(engine: AutonomousDeskEngine) -> List[Dict[str, Any]]:
                 "bar_count": bar_count,
                 "min_bars_eval": MIN_BARS_CRYPTO_EVAL,
                 "eligible": bar_count >= MIN_BARS_CRYPTO_EVAL,
-                "status": "ELIGIBLE" if bar_count >= MIN_BARS_CRYPTO_EVAL else "NO_BARS_IN_CLOUD_SQL",
+                "status": "ELIGIBLE" if bar_count >= MIN_BARS_CRYPTO_EVAL else "NO_BARS_IN_CLOUD_DB",
                 "policy": AGENT_ACTIVATION_POLICY,
             }
         )
@@ -88,7 +90,7 @@ def build_desk_state(engine: AutonomousDeskEngine) -> Dict[str, Any]:
     coverage: List[Dict[str, Any]] = []
 
     if not cloud_db_enabled:
-        msg = "Cloud SQL PostgreSQL is not configured (set DATABASE_URL or SQL_HOST/SQL_USER/SQL_PASSWORD/SQL_DB_NAME)."
+        msg = "Cloud database is not configured (set CONVEX_URL or DATABASE_URL)."
         if msg not in critical_failures:
             critical_failures.append(msg)
     else:

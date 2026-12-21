@@ -12,8 +12,10 @@ import json
 import os
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus
+
+from database.convex_client import ConvexSyncAdapter
 
 
 def is_cloud_mode() -> bool:
@@ -38,15 +40,27 @@ def get_postgres_dsn() -> Optional[str]:
 
 
 class CloudPostgresAdapter:
-    """Exclusive PostgreSQL adapter for all QuantDesk backend state."""
+    """Cloud persistence adapter supporting PostgreSQL and Convex Cloud."""
 
     def __init__(self) -> None:
         self.dsn = get_postgres_dsn()
         self._psycopg: Any = None
+        self.convex = ConvexSyncAdapter()
+
+    @property
+    def provider(self) -> str:
+        if self.dsn:
+            return "postgres"
+        if self.convex.enabled:
+            return "convex"
+        return "none"
 
     @property
     def enabled(self) -> bool:
-        return bool(self.dsn)
+        return bool(self.dsn or self.convex.enabled)
+
+    def _use_convex(self) -> bool:
+        return not self.dsn and self.convex.enabled
 
     def _connect(self):
         if not self.dsn:
@@ -61,6 +75,8 @@ class CloudPostgresAdapter:
         return self._psycopg.connect(self.dsn, connect_timeout=5)
 
     def ping(self) -> bool:
+        if self._use_convex():
+            return self.convex.ping()
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1")
@@ -68,6 +84,9 @@ class CloudPostgresAdapter:
         return True
 
     def log_event(self, event_type: str, payload: Dict[str, Any]) -> None:
+        if self._use_convex():
+            self.convex.log_event(event_type, payload)
+            return
         now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -81,6 +100,8 @@ class CloudPostgresAdapter:
             conn.commit()
 
     def list_positions(self) -> List[Dict[str, Any]]:
+        if self._use_convex():
+            return self.convex.list_positions()
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -96,6 +117,8 @@ class CloudPostgresAdapter:
                 return [dict(zip(cols, row)) for row in cur.fetchall()]
 
     def list_trades(self, limit: int = 100) -> List[Dict[str, Any]]:
+        if self._use_convex():
+            return self.convex.list_trades(limit)
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -113,6 +136,8 @@ class CloudPostgresAdapter:
                 return [dict(zip(cols, row)) for row in cur.fetchall()]
 
     def load_bars(self, venue: str, symbol: str, interval: str = "15m", limit: int = 120) -> List[Dict[str, Any]]:
+        if self._use_convex():
+            return self.convex.load_bars(venue, symbol, interval, limit)
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -129,6 +154,8 @@ class CloudPostgresAdapter:
                 return [dict(zip(cols, row)) for row in cur.fetchall()]
 
     def count_bars(self, venue: str, symbol: str) -> int:
+        if self._use_convex():
+            return self.convex.count_bars(venue, symbol)
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -137,6 +164,16 @@ class CloudPostgresAdapter:
                 )
                 row = cur.fetchone()
                 return int(row[0]) if row else 0
+
+    def count_bars_batch(self, pairs: List[Tuple[str, str]]) -> Dict[Tuple[str, str], int]:
+        if not pairs:
+            return {}
+        if self._use_convex():
+            return self.convex.count_bars_batch(pairs)
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT venue, symbol, COUNT(*) FROM bars GROUP BY venue, symbol")
+                return {(str(r[0]), str(r[1])): int(r[2]) for r in cur.fetchall()}
 
     def upsert_bars(
         self,
@@ -147,6 +184,9 @@ class CloudPostgresAdapter:
         source: str,
     ) -> None:
         if not rows:
+            return
+        if self._use_convex():
+            self.convex.upsert_bars(venue, symbol, interval, rows, source)
             return
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -180,6 +220,8 @@ class CloudPostgresAdapter:
             conn.commit()
 
     def list_trade_attribution(self, limit: int = 60) -> List[Dict[str, Any]]:
+        if self._use_convex():
+            return self.convex.list_trade_attribution(limit)
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -197,6 +239,9 @@ class CloudPostgresAdapter:
                 return [dict(zip(cols, row)) for row in cur.fetchall()]
 
     def save_simulation_run(self, result: Dict[str, Any]) -> None:
+        if self._use_convex():
+            self.convex.save_simulation_run(result)
+            return
         run_id = str(result.get("runId") or f"tm-{uuid.uuid4().hex[:12]}")
         with self._connect() as conn:
             with conn.cursor() as cur:
